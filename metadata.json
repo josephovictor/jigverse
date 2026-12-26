@@ -1,0 +1,6 @@
+{
+  "name": "Jigsawverse",
+  "description": "Puzzle game with 2D Assemble and staging-only CAESAR telemetry pipeline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
