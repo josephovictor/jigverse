@@ -334,23 +334,25 @@ const SinglePlayerGame = ({
         </div>
       </div>
 
-      {/* Feedback */}
-      {lastResult && (
-        <div
-          className={`mb-4 p-3 rounded-xl text-center font-semibold transition-all text-sm sm:text-base ${lastResult.correct === null
-            ? 'bg-white/10 text-white/70 border border-white/10'
-            : lastResult.correct
-              ? 'bg-green-500/20 text-green-300 border border-green-500/30'
-              : 'bg-red-500/20 text-red-300 border border-red-500/30'
-            }`}
-        >
-          {lastResult.correct === null
-            ? `◆ ${lastResult.message}`
-            : lastResult.correct
-              ? `✓ ${lastResult.message}`
-              : `✗ ${lastResult.message}`}
-        </div>
-      )}
+      {/* Feedback (fixed-height slot prevents board layout shift) */}
+      <div className="mb-4 min-h-[48px] flex items-center justify-center">
+        {lastResult && (
+          <div
+            className={`w-full p-3 rounded-xl text-center font-semibold transition-opacity text-sm sm:text-base ${lastResult.correct === null
+              ? 'bg-white/10 text-white/70 border border-white/10'
+              : lastResult.correct
+                ? 'bg-green-500/20 text-green-300 border border-green-500/30'
+                : 'bg-red-500/20 text-red-300 border border-red-500/30'
+              }`}
+          >
+            {lastResult.correct === null
+              ? `◆ ${lastResult.message}`
+              : lastResult.correct
+                ? `✓ ${lastResult.message}`
+                : `✗ ${lastResult.message}`}
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-col lg:grid lg:grid-cols-12 gap-3 sm:gap-6">
         {/* Left Panel - Settings & Hints (hidden on mobile, shown at bottom) */}

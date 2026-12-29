@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS public.telemetry_events (
   action_id UUID NULL,
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
   received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  out_of_order BOOLEAN NOT NULL DEFAULT FALSE,
   UNIQUE (session_id, event_id),
   UNIQUE (session_id, sequence_number)
 );
@@ -88,6 +89,11 @@ CREATE POLICY "Actors select own telemetry events"
         AND s.actor_id = auth.uid()
     )
   );
+
+-- Allow authenticated users to check only their own reviewer allowlist row
+CREATE POLICY "Reviewers read own allowlist row"
+  ON public.telemetry_reviewers FOR SELECT
+  USING (auth.uid() = user_id);
 
 -- Approved reviewers can read sessions/events for research export (via service/edge check)
 CREATE POLICY "Reviewers read telemetry sessions"

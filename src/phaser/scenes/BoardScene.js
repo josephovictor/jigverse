@@ -42,6 +42,9 @@ export class BoardScene extends Phaser.Scene {
         this.boardOffsetX = 0;
         this.boardOffsetY = 0;
         this.rackOffsetY = 0;
+        this.lastLayoutWidth = 0;
+        this.lastLayoutHeight = 0;
+        this.resizeHandler = null;
     }
 
     init(data) {
@@ -63,8 +66,28 @@ export class BoardScene extends Phaser.Scene {
         this.loadGhostImage();
         this.events.emit('create');
 
-        this.scale.on('resize', () => {
+        this.lastLayoutWidth = this.scale.width;
+        this.lastLayoutHeight = this.scale.height;
+
+        this.resizeHandler = (gameSize) => {
+            const nextW = gameSize?.width ?? this.scale.width;
+            const nextH = gameSize?.height ?? this.scale.height;
+            if (nextW < 10 || nextH < 10) return;
+            if (
+                Math.abs(nextW - this.lastLayoutWidth) < 2 &&
+                Math.abs(nextH - this.lastLayoutHeight) < 2
+            ) {
+                return;
+            }
             this.rebuildAll();
+        };
+
+        this.scale.on('resize', this.resizeHandler);
+        this.events.once('shutdown', () => {
+            if (this.resizeHandler) {
+                this.scale.off('resize', this.resizeHandler);
+                this.resizeHandler = null;
+            }
         });
     }
 
@@ -105,6 +128,13 @@ export class BoardScene extends Phaser.Scene {
     }
 
     rebuildAll() {
+        const w = this.scale.width;
+        const h = this.scale.height;
+        if (w < 10 || h < 10) return;
+
+        this.lastLayoutWidth = w;
+        this.lastLayoutHeight = h;
+
         // Destroy everything and recreate
         this.children.removeAll(true);
         this.cellSprites = [];
@@ -123,7 +153,7 @@ export class BoardScene extends Phaser.Scene {
         this.createRackBar();
 
         if (this.gameState) {
-            this.renderPieces(this.gameState);
+            this.renderPieces(this.gameState, { animate: false });
             this.renderMarks(this.gameState);
         }
         if (this.rackPieces.length > 0) {
@@ -428,7 +458,7 @@ export class BoardScene extends Phaser.Scene {
 
     // ========== PIECE RENDERING ==========
 
-    renderPieces(state) {
+    renderPieces(state, { animate = true } = {}) {
         if (!state?.grid) return;
 
         state.grid.forEach((piece, index) => {
@@ -457,9 +487,9 @@ export class BoardScene extends Phaser.Scene {
             if (piece.imageData) {
                 const textureKey = `piece_${piece.id}`;
                 if (!this.textures.exists(textureKey)) {
-                    this.loadTexture(textureKey, piece.imageData, () => this.renderPieces(this.gameState));
+                    this.loadTexture(textureKey, piece.imageData, () => this.renderPieces(this.gameState, { animate }));
                 } else {
-                    this.createPieceSprite(textureKey, piece, index, x, y);
+                    this.createPieceSprite(textureKey, piece, index, x, y, animate);
                 }
             } else {
                 const rect = this.add.rectangle(x, y, this.cellSize - 2, this.cellSize - 2, 0x7c3aed, 1);
@@ -468,7 +498,7 @@ export class BoardScene extends Phaser.Scene {
                 rect.setData('gridIndex', index);
                 rect.setDepth(1);
                 this.pieceSprites[index] = rect;
-                this.playSnapAnimation(rect);
+                if (animate) this.playSnapAnimation(rect);
             }
 
             // Dim the cell
@@ -479,7 +509,7 @@ export class BoardScene extends Phaser.Scene {
         });
     }
 
-    createPieceSprite(textureKey, piece, index, x, y) {
+    createPieceSprite(textureKey, piece, index, x, y, animate = true) {
         if (this.pieceSprites[index] || this.gameState?.grid?.[index]?.id !== piece.id) return;
 
         const sprite = this.add.image(x, y, textureKey);
@@ -512,7 +542,7 @@ export class BoardScene extends Phaser.Scene {
         }
 
         this.pieceSprites[index] = sprite;
-        this.playSnapAnimation(sprite);
+        if (animate) this.playSnapAnimation(sprite);
     }
 
     // ========== MARKS ==========

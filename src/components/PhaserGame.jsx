@@ -96,14 +96,26 @@ const PhaserGame = ({
             myPlayer
         });
 
+        let cancelled = false;
+        let pollIntervalId = null;
+        let pollTimeoutId = null;
+        let listenersAttached = false;
+
         // Once Phaser boots and the scene's create() has run,
         // attach event listeners and push initial data.
         const attachAndSync = () => {
+            if (cancelled || listenersAttached) return;
             const scene = sceneRef.current;
             if (!scene?.events) {
                 console.warn('PhaserGame: scene.events not available');
                 return;
             }
+
+            listenersAttached = true;
+
+            // Ensure listeners are never registered twice on the same scene
+            scene.events.off('boardEvent');
+            scene.events.off('rackEvent');
 
             // Board events → React
             scene.events.on('boardEvent', (event) => {
@@ -138,19 +150,31 @@ const PhaserGame = ({
         // Wait for Phaser to boot and the scene to be fully created,
         // then attach listeners and push initial data.
         const waitForSceneAndSync = () => {
+            if (cancelled) return;
             const scene = sceneRef.current;
             if (scene?.scene?.isActive()) {
                 attachAndSync();
             } else {
                 // Scene not ready yet — poll briefly
-                const check = setInterval(() => {
+                pollIntervalId = setInterval(() => {
+                    if (cancelled) {
+                        clearInterval(pollIntervalId);
+                        pollIntervalId = null;
+                        return;
+                    }
                     if (sceneRef.current?.scene?.isActive()) {
-                        clearInterval(check);
+                        clearInterval(pollIntervalId);
+                        pollIntervalId = null;
                         attachAndSync();
                     }
                 }, 50);
                 // Safety: stop polling after 5s
-                setTimeout(() => clearInterval(check), 5000);
+                pollTimeoutId = setTimeout(() => {
+                    if (pollIntervalId) {
+                        clearInterval(pollIntervalId);
+                        pollIntervalId = null;
+                    }
+                }, 5000);
             }
         };
 
@@ -161,6 +185,10 @@ const PhaserGame = ({
         }
 
         return () => {
+            cancelled = true;
+            if (pollIntervalId) clearInterval(pollIntervalId);
+            if (pollTimeoutId) clearTimeout(pollTimeoutId);
+            game.events.off('ready', waitForSceneAndSync);
             sceneReadyRef.current = false;
             if (gameRef.current) {
                 gameRef.current.destroy(true);

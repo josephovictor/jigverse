@@ -2,9 +2,34 @@
 // SUPABASE EDGE FUNCTION: telemetry-export (REVIEWER ONLY)
 // =====================================================
 // Verifies reviewer authorization in telemetry_reviewers table,
-// strips actor_id, and exports JSONL or CSV with missingness flags.
+// strips actor_id, includes out_of_order flag per row, and returns
+// per-session diagnostics in X-Telemetry-Summaries.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const EXPORT_COLUMNS = [
+  'schema_version',
+  'session_id',
+  'mode',
+  'task_catalogue_id',
+  'build_version',
+  'rules_version',
+  'board_size',
+  'renderer',
+  'event_id',
+  'sequence_number',
+  'event_name',
+  'action_id',
+  'client_elapsed_ms',
+  'received_at',
+  'out_of_order',
+  'outcome',
+  'milestone_marker',
+  'system_removed_count',
+  'hint_category',
+  'visibility_state',
+  'end_reason'
+];
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'GET') {
@@ -71,10 +96,9 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const sessionMap = new Map(sessions.map((s) => [s.session_id, s]));
   let eventQuery = supabase
     .from('telemetry_events')
-    .select('session_id, event_id, sequence_number, event_name, action_id, client_elapsed_ms, payload, received_at')
+    .select('session_id, event_id, sequence_number, event_name, action_id, client_elapsed_ms, payload, received_at, out_of_order')
     .order('session_id', { ascending: true })
     .order('sequence_number', { ascending: true });
 
@@ -90,45 +114,113 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const rows = events.map((ev) => {
-    const s = sessionMap.get(ev.session_id) ?? {};
-    const payload = (ev.payload ?? {}) as Record<string, unknown>;
-    return {
+  const eventsBySession = new Map<string, typeof events>();
+  for (const ev of events) {
+    const bucket = eventsBySession.get(ev.session_id) ?? [];
+    bucket.push(ev);
+    eventsBySession.set(ev.session_id, bucket);
+  }
+
+  const rows: Record<string, unknown>[] = [];
+  const summaries: Record<string, unknown>[] = [];
+
+  for (const s of sessions) {
+    const sessionEvents = (eventsBySession.get(s.session_id) ?? []).sort(
+      (a, b) => Number(a.sequence_number) - Number(b.sequence_number)
+    );
+
+    const missingSequences: number[] = [];
+    const seenSeq = new Set(sessionEvents.map((e) => Number(e.sequence_number)));
+    const maxSeq = sessionEvents.length > 0
+      ? Number(sessionEvents[sessionEvents.length - 1].sequence_number)
+      : 0;
+    for (let seq = 1; seq <= maxSeq; seq++) {
+      if (!seenSeq.has(seq)) {
+        missingSequences.push(seq);
+      }
+    }
+
+    const outOfOrderCount = sessionEvents.filter((e) => Boolean(e.out_of_order)).length;
+    const endEvents = sessionEvents.filter((e) => e.event_name === 'session_ended');
+    const completionStatus =
+      endEvents.length === 1
+        ? String((endEvents[0].payload as Record<string, unknown> | null)?.end_reason || 'ended')
+        : endEvents.length > 1
+          ? 'multiple_ends_unexpected'
+          : 'incomplete_unknown';
+
+    summaries.push({
+      session_id: s.session_id,
       schema_version: s.schema_version ?? 'v0.1',
-      session_id: ev.session_id,
-      mode: s.mode ?? 'SINGLE_PLAYER',
-      task_catalogue_id: s.task_catalogue_id ?? null,
-      build_version: s.build_version ?? null,
-      rules_version: s.rules_version ?? null,
-      board_size: s.board_size ?? null,
-      renderer: s.renderer ?? 'phaser_2d',
-      event_id: ev.event_id,
-      sequence_number: ev.sequence_number,
-      event_name: ev.event_name,
-      action_id: ev.action_id,
-      client_elapsed_ms: ev.client_elapsed_ms,
-      received_at: ev.received_at,
-      outcome: payload.outcome ?? null,
-      milestone_marker: payload.milestone_marker ?? null,
-      system_removed_count: payload.system_removed_count ?? null,
-      hint_category: payload.hint_category ?? null,
-      visibility_state: payload.visibility_state ?? null,
-      end_reason: payload.end_reason ?? null
-    };
-  });
+      metadata: {
+        session_id: s.session_id,
+        schema_version: s.schema_version ?? 'v0.1',
+        mode: s.mode ?? 'SINGLE_PLAYER',
+        task_catalogue_id: s.task_catalogue_id ?? null,
+        build_version: s.build_version ?? null,
+        rules_version: s.rules_version ?? null,
+        board_size: s.board_size ?? null,
+        renderer: s.renderer ?? 'phaser_2d'
+      },
+      event_count: sessionEvents.length,
+      max_sequence_number: maxSeq,
+      missing_sequences: missingSequences,
+      has_sequence_gaps: missingSequences.length > 0,
+      out_of_order_count: outOfOrderCount,
+      completion_status: completionStatus
+    });
+
+    for (const ev of sessionEvents) {
+      const payload = (ev.payload ?? {}) as Record<string, unknown>;
+      rows.push({
+        schema_version: s.schema_version ?? 'v0.1',
+        session_id: ev.session_id,
+        mode: s.mode ?? 'SINGLE_PLAYER',
+        task_catalogue_id: s.task_catalogue_id ?? null,
+        build_version: s.build_version ?? null,
+        rules_version: s.rules_version ?? null,
+        board_size: s.board_size ?? null,
+        renderer: s.renderer ?? 'phaser_2d',
+        event_id: ev.event_id,
+        sequence_number: ev.sequence_number,
+        event_name: ev.event_name,
+        action_id: ev.action_id,
+        client_elapsed_ms: ev.client_elapsed_ms,
+        received_at: ev.received_at,
+        out_of_order: Boolean(ev.out_of_order),
+        outcome: payload.outcome ?? null,
+        milestone_marker: payload.milestone_marker ?? null,
+        system_removed_count: payload.system_removed_count ?? null,
+        hint_category: payload.hint_category ?? null,
+        visibility_state: payload.visibility_state ?? null,
+        end_reason: payload.end_reason ?? null
+      });
+    }
+  }
+
+  const summariesHeader = JSON.stringify(summaries);
 
   if (format === 'csv') {
-    const cols = Object.keys(rows[0] ?? { session_id: '' });
-    const escape = (v: unknown) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-    const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => escape((r as Record<string, unknown>)[c])).join(','))].join('\n');
+    const escape = (v: unknown) =>
+      v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+    const csv = [
+      EXPORT_COLUMNS.join(','),
+      ...rows.map((r) => EXPORT_COLUMNS.map((c) => escape(r[c])).join(','))
+    ].join('\n');
     return new Response(csv, {
       status: 200,
-      headers: { 'Content-Type': 'text/csv; charset=utf-8' }
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'X-Telemetry-Summaries': summariesHeader
+      }
     });
   }
 
   return new Response(rows.map((r) => JSON.stringify(r)).join('\n'), {
     status: 200,
-    headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' }
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'X-Telemetry-Summaries': summariesHeader
+    }
   });
 });
