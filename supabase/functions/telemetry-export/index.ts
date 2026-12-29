@@ -31,11 +31,22 @@ const EXPORT_COLUMNS = [
   'end_reason'
 ];
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': Deno.env.get('TELEMETRY_ALLOWED_ORIGIN') || '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Expose-Headers': 'X-Telemetry-Summaries'
+};
+
 Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { status: 200, headers: corsHeaders });
+  }
+
   if (req.method !== 'GET') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
       status: 405,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 
@@ -43,7 +54,7 @@ Deno.serve(async (req: Request) => {
   if (!authHeader.startsWith('Bearer ')) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 
@@ -57,7 +68,7 @@ Deno.serve(async (req: Request) => {
   if (authError || !user) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 
@@ -71,7 +82,7 @@ Deno.serve(async (req: Request) => {
   if (!reviewerRow) {
     return new Response(JSON.stringify({ error: 'Reviewer permission required' }), {
       status: 403,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 
@@ -92,7 +103,7 @@ Deno.serve(async (req: Request) => {
   if (sessErr || !sessions) {
     return new Response(JSON.stringify({ error: 'Export failed' }), {
       status: 500,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 
@@ -110,7 +121,7 @@ Deno.serve(async (req: Request) => {
   if (evErr || !events) {
     return new Response(JSON.stringify({ error: 'Export failed' }), {
       status: 500,
-      headers: { 'Content-Type': 'application/json' }
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
   }
 
@@ -210,6 +221,7 @@ Deno.serve(async (req: Request) => {
     return new Response(csv, {
       status: 200,
       headers: {
+        ...corsHeaders,
         'Content-Type': 'text/csv; charset=utf-8',
         'X-Telemetry-Summaries': summariesHeader
       }
@@ -219,6 +231,7 @@ Deno.serve(async (req: Request) => {
   return new Response(rows.map((r) => JSON.stringify(r)).join('\n'), {
     status: 200,
     headers: {
+      ...corsHeaders,
       'Content-Type': 'application/x-ndjson; charset=utf-8',
       'X-Telemetry-Summaries': summariesHeader
     }

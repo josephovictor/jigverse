@@ -95,22 +95,13 @@ export const setupRealtimeAuth = async () => {
 };
 
 if (isSupabaseConfigured) {
-  supabase.auth.onAuthStateChange(async (event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
     if (session?.access_token) {
       supabase.realtime.setAuth(session.access_token);
     } else if (event === 'SIGNED_OUT') {
       supabase.realtime.setAuth(null);
     }
   });
-
-  (async () => {
-    if (typeof window !== 'undefined') {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.access_token && !supabase.realtime.accessToken) {
-        supabase.realtime.setAuth(data.session.access_token);
-      }
-    }
-  })();
 }
 
 export const isAuthenticated = async () => {

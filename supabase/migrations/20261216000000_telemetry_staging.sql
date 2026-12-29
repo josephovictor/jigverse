@@ -113,3 +113,10 @@ CREATE POLICY "Reviewers read telemetry events"
       WHERE r.user_id = auth.uid()
     )
   );
+
+-- Explicit least-privilege grants for authenticated role (RLS still enforces row ownership)
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT ON public.telemetry_sessions TO authenticated;
+GRANT SELECT, INSERT ON public.telemetry_events TO authenticated;
+GRANT USAGE, SELECT ON SEQUENCE public.telemetry_events_id_seq TO authenticated;
+GRANT SELECT ON public.telemetry_reviewers TO authenticated;

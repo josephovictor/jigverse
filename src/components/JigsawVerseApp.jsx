@@ -176,44 +176,57 @@ const JigsawVerseApp = () => {
   const connectionManagerRef = useRef(new ConnectionManager());
 
   useEffect(() => {
+    let active = true;
+    const finishLoading = () => {
+      if (active) setLoading(false);
+    };
+
+    // Never leave the app stuck on Loading... if Supabase auth is slow or blocked
+    const safetyTimer = setTimeout(finishLoading, 5000);
+
     const initAuth = async () => {
       try {
         if (!isSupabaseConfigured) {
-          setUser({
-            id: 'local-staging-actor',
-            is_anonymous: true,
-            user_metadata: {
-              username: 'Staging_Player',
-              display_name: 'Staging Player',
-              is_anonymous: true
-            }
-          });
+          if (active) {
+            setUser({
+              id: 'local-staging-actor',
+              is_anonymous: true,
+              user_metadata: {
+                username: 'Staging_Player',
+                display_name: 'Staging Player',
+                is_anonymous: true
+              }
+            });
+          }
           return;
         }
 
         const { data: { session } } = await supabase.auth.getSession();
 
         if (session?.user) {
-          setUser(session.user);
+          if (active) setUser(session.user);
         } else {
-          // Auto sign-in anonymously if no session exists
-          const { data, error } = await supabase.auth.signInAnonymously();
-          if (!error && data?.user) {
-            // Update with guest metadata
-            await supabase.auth.updateUser({
+          // Pass guest metadata inline to avoid a second blocking updateUser() auth call
+          const { data, error: signInError } = await supabase.auth.signInAnonymously({
+            options: {
               data: {
                 username: `Guest_${Date.now() % 10000}`,
                 display_name: 'Guest Player',
                 is_anonymous: true
               }
-            });
+            }
+          });
+          if (signInError) {
+            console.error('Anonymous sign-in failed:', signInError.message);
+          } else if (active && data?.user) {
             setUser(data.user);
           }
         }
-      } catch (error) {
-        console.error('Auth initialization failed:', error);
+      } catch (err) {
+        console.error('Auth initialization failed:', err);
       } finally {
-        setLoading(false);
+        clearTimeout(safetyTimer);
+        finishLoading();
       }
     };
 
@@ -221,10 +234,12 @@ const JigsawVerseApp = () => {
 
     // Listen for auth state changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+      if (active) setUser(session?.user ?? null);
     });
 
     return () => {
+      active = false;
+      clearTimeout(safetyTimer);
       subscription?.unsubscribe();
     };
   }, []);

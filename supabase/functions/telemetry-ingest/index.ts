@@ -103,10 +103,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const SAFE_ID_RE = /^[a-zA-Z0-9._:-]{1,64}$/;
 const BOARD_SIZE_RE = /^\d{1,2}x\d{1,2}$/;
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': Deno.env.get('TELEMETRY_ALLOWED_ORIGIN') || '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+
 function jsonResponse(body: Record<string, unknown>, status: number) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' }
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
   });
 }
 
@@ -235,6 +241,10 @@ function validateAndSanitizePayload(
 }
 
 Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { status: 200, headers: corsHeaders });
+  }
+
   if (Deno.env.get('TELEMETRY_INGEST_ENABLED') === 'false') {
     return jsonResponse({ error: 'Telemetry ingestion disabled' }, 503);
   }
